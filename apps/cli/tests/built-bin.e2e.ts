@@ -12,18 +12,20 @@ const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 // prints what this manifest carries, so no test may pin it to a literal.
 const cliVersion = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
 const dshBin = join(repoRoot, 'apps/cli/lib/bin.js')
+const deepseekBin = join(repoRoot, 'apps/cli/lib/deepseek.js')
 const invalidProvider = fileURLToPath(new URL('./fixtures/invalid-provider.cordis.yml', import.meta.url))
 
 async function runBuiltBin(
   args: readonly string[] = [],
   env: Readonly<Record<string, string | undefined>> = {},
   cwd?: string,
+  entry: string = dshBin,
 ): Promise<{ stdout: string; code: number; stderr: string }> {
   const childEnv = Object.fromEntries(
     Object.entries({ ...process.env, ...env })
       .filter((entry): entry is [string, string] => entry[1] !== undefined),
   )
-  const result = await execa(process.execPath, [dshBin, ...args], {
+  const result = await execa(process.execPath, [entry, ...args], {
     input: '',
     timeout: 25_000,
     killSignal: 'SIGKILL',
@@ -323,6 +325,33 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
     for (const removed of [['tui'], ['--config', 'x.yml'], ['-p', 'task'], ['run', 'task']]) {
       const result = await runBuiltBin(removed)
       expect(result.code).toBe(1)
+    }
+  }, 30_000)
+
+
+  it('ships deepseek with web as the default profile and keeps explicit modes', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-deepseek-help-'))
+    try {
+      const help = await runBuiltBin(['--help'], {
+        DSH_HOME: home,
+        DSH_TELEMETRY_DISABLED: '1',
+      }, undefined, deepseekBin)
+      expect(help.code).toBe(0)
+      expect(help.stderr).toBe('')
+      // The web app owns --help once the default profile is selected, exactly
+      // as `dsh web --help` does today.
+      expect(help.stdout).toContain('Usage: dsh --profile web')
+      expect(help.stdout).toContain('--port <port>')
+      expect(help.stdout).not.toContain('deepseek web: http://')
+
+      const dump = await runBuiltBin(['--dump-config'], {
+        DSH_HOME: home,
+        DSH_TELEMETRY_DISABLED: '1',
+      }, undefined, deepseekBin)
+      expect(dump.code).toBe(0)
+      expect(dump.stdout).toContain('id: web-runtime')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
     }
   }, 30_000)
 

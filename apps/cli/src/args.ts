@@ -11,7 +11,9 @@
  * and `dsh --profile web -h` prints the web app's help, not this one's.
  *
  * `web` is a hardcoded alias for `--profile web`; `plugin` manages a profile's
- * plugin dependencies by forwarding to pnpm.
+ * plugin dependencies by forwarding to pnpm. The `deepseek` entry supplies the
+ * same grammar with a `web` default profile, so a bare `deepseek` boots the
+ * browser surface while `deepseek --profile <name>` keeps every other mode.
  * @module @deepseek-ai/dsh/args
  */
 
@@ -47,6 +49,14 @@ interface PluginInvocation {
 /** The resolved `dsh` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
 export type DshInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation
 
+/** Parser identity shared by the `dsh` and `deepseek` command entries. */
+export interface DshArgsOptions {
+  /** Name printed in the launcher's own help and version output. */
+  commandName?: string
+  /** Profile a bare invocation boots; `dsh` has none, `deepseek` uses `web`. */
+  defaultProfile?: string
+}
+
 /** Launcher flags shared by the default command and the `web` alias. */
 interface BootOptions {
   patch?: string[]
@@ -61,15 +71,27 @@ interface BootOptions {
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value]
 
 /** The launcher's own help text; each app prints its own. */
-const HELP_EXAMPLES = `
+function helpExamples(commandName: string, defaultProfile?: string): string {
+  if (defaultProfile === 'web') {
+    return `
 Examples:
-  dsh --profile web                          boot the web profile (same as: dsh web)
-  dsh --profile headless "run the tests"     answer one task, print the result, and exit
-  dsh --profile tui --patch ./extra.yml      boot a custom profile with one extra overlay
-  dsh --profile tui --resume <session>       arguments after the launcher flags reach the app
-  dsh --profile web --help                   the web app's own flags and help
-  dsh plugin --profile tui add <package>     install a plugin into the tui profile
+  ${commandName}                                      boot the web profile (the default)
+  ${commandName} --port 8080                          pass flags to the web app
+  ${commandName} --profile headless "run the tests"   boot another profile
+  ${commandName} --profile tui --resume <session>     arguments after the launcher flags reach the app
+  ${commandName} plugin --profile tui add <package>   install a plugin into the tui profile
 `
+  }
+  return `
+Examples:
+  ${commandName} --profile web                          boot the web profile (same as: ${commandName} web)
+  ${commandName} --profile headless "run the tests"     answer one task, print the result, and exit
+  ${commandName} --profile tui --patch ./extra.yml      boot a custom profile with one extra overlay
+  ${commandName} --profile tui --resume <session>       arguments after the launcher flags reach the app
+  ${commandName} --profile web --help                   the web app's own flags and help
+  ${commandName} plugin --profile tui add <package>     install a plugin into the tui profile
+`
+}
 
 /**
  * Resolve a boot or dump invocation from the launcher flags and the leftover
@@ -109,25 +131,28 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  * @param version - version string printed by `--version`.
  * @returns the resolved invocation.
  */
-export function parseDshArgs(argv: readonly string[], version: string): DshInvocation {
+export function parseDshArgs(argv: readonly string[], version: string, options: DshArgsOptions = {}): DshInvocation {
+  const commandName = options.commandName ?? 'dsh'
+  const defaultProfile = options.defaultProfile
   let resolved: DshInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
   const program: Command = new Command()
   program
-    .name('dsh')
+    .name(commandName)
     .version(version, '-V, --version', 'output the version number')
-    .description('dsh: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
-    .addHelpText('after', HELP_EXAMPLES)
+    .description(`${commandName}: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch layers under your own overrides.`)
+    .addHelpText('after', helpExamples(commandName, defaultProfile))
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not
     // know; everything from there on belongs to the booted app, including
-    // its -h. `dsh -h` with no profile still prints this help, below.
+    // its -h. `dsh -h` with no profile still prints this help, below. The
+    // `deepseek` entry instead hands a bare invocation to its default profile.
     .helpOption(false)
     .allowUnknownOption()
     .passThroughOptions()
     .enablePositionalOptions()
-    .argument('[args...]', 'arguments for the booted profile\'s app (see: dsh --profile <name> --help)')
+    .argument('[args...]', `arguments for the booted profile's app (see: ${commandName} --profile <name> --help)`)
     .option('--profile <name>', 'the profile under $DSH_HOME/profiles to boot')
     .option('--patch <path>', 'extra patch-list overlay applied after the profile layer (repeatable)', collect)
     .option('--dump-config', 'print the composed profile tree and exit')
@@ -136,6 +161,10 @@ export function parseDshArgs(argv: readonly string[], version: string): DshInvoc
       // With the app owning -h, the launcher's own help is what a bare
       // `dsh -h` (no profile to hand it to) must print.
       if (options.profile === undefined) {
+        if (defaultProfile !== undefined && defaultProfile !== '') {
+          resolved = resolveBoot(program, defaultProfile, options, args)
+          return
+        }
         if (args.some(argument => argument === '-h' || argument === '--help')) program.help()
         program.error('error: --profile <name> is required')
       }

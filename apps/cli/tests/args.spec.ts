@@ -3,6 +3,11 @@ import { parseDshArgs } from '../src/args.ts'
 
 const parse = (argv: string[]) => parseDshArgs(argv, '1.2.3')
 
+const parseDeepseek = (argv: string[]) => parseDshArgs(argv, '1.2.3', {
+  commandName: 'deepseek',
+  defaultProfile: 'web',
+})
+
 /** Capture the process exit code while muting Commander's output. */
 function exitCode(argv: string[]): number {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
@@ -102,5 +107,27 @@ describe('parseDshArgs', () => {
     expect(exitCode(['--help'])).toBe(0)
     expect(exitCode(['-h'])).toBe(0)
     expect(exitCode(['--version'])).toBe(0)
+  })
+})
+
+describe('parseDshArgs deepseek entry', () => {
+  it('defaults a bare invocation and app flags to the web profile', () => {
+    expect(parseDeepseek([])).toEqual({ mode: 'profile', profile: 'web', patches: [], args: [] })
+    expect(parseDeepseek(['--port', '8080']))
+      .toEqual({ mode: 'profile', profile: 'web', patches: [], args: ['--port', '8080'] })
+    expect(parseDeepseek(['--patch', 'extra.yml']))
+      .toEqual({ mode: 'profile', profile: 'web', patches: ['extra.yml'], args: [] })
+    expect(parseDeepseek(['--help']))
+      .toEqual({ mode: 'profile', profile: 'web', patches: [], args: ['--help'] })
+  })
+
+  it('keeps every explicit dsh mode reachable', () => {
+    expect(parseDeepseek(['web'])).toEqual({ mode: 'profile', profile: 'web', patches: [], args: [] })
+    expect(parseDeepseek(['--profile', 'headless', 'run', 'the', 'tests']))
+      .toEqual({ mode: 'profile', profile: 'headless', patches: [], args: ['run', 'the', 'tests'] })
+    expect(parseDeepseek(['--profile', 'web', '--dump-config']))
+      .toEqual({ mode: 'dump-config', profile: 'web', defaultOnly: false, patches: [] })
+    expect(parseDeepseek(['plugin', '--profile', 'tui', 'add', 'turtle-ui']))
+      .toEqual({ mode: 'plugin', profile: 'tui', args: ['add', 'turtle-ui'] })
   })
 })

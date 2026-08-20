@@ -64,6 +64,8 @@ Git-hosted plugins that ship sources build during install through their `prepare
 
 ## Web alias
 
+`deepseek` ships as a second launcher entry with the same grammar and the `web` profile as its default. A bare `deepseek` resolves to `{ mode: 'profile', profile: 'web', patches: [], args: [] }`; `deepseek --port 8080` resolves to the same profile with `['--port', '8080']` as app arguments; `deepseek --help` is therefore the web app's help, not the launcher's. Explicit `--profile <name>` selects any other profile, and `deepseek web` / `deepseek plugin` remain available. The `dsh` entry is unchanged and still requires `--profile`.
+
 `dsh web` is a hardcoded alias for `--profile web`; the flags after it belong to the web app, whose ordinary bundle provider parses them. `--host` and `--port` override the composed values of the rows that carry them, repeatable `--trusted-host` contributes invocation authorities through `ctx.webRuntime.trustedHosts` (a deployment expression concatenates its own authorities), and `--no-open` disables the default-browser handoff for this invocation. The client-plugin HMR receiver is always mounted and stays idle until a separate `pnpm run dev:web` watcher rebuilds client bundles.
 
 ```sh
